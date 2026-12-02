@@ -1,7 +1,10 @@
-from datetime import datetime, timezone
-
 import pyotp
 import pytest
+
+from datetime import datetime, timezone
+
+from uuid import uuid4
+
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
@@ -11,9 +14,11 @@ from app.main import app
 from app.models.admin import Admin
 from app.models.admin_session import AdminSession
 from app.models.candidate import Candidate
+from app.models.interview_attempt import InterviewAttempt
 from app.services.admin_password_service import hash_admin_password
 from app.services.admin_mfa_service import encrypt_totp_secret
 from app.services.session_service import create_candidate_session
+from app.services.ai_engine_service import AIEngineUnavailableError
 
 TEST_PASSWORD = "Integration-Test-Password-2026"
 
@@ -195,3 +200,249 @@ def test_candidate_session_cannot_access_admin(integration_client):
     response = client.get("/admin/auth/me")
 
     assert response.status_code == 401
+
+def test_interview_review_requires_admin(integration_client):
+    client, db = integration_client
+
+    assert client.get("/admin/interviews").status_code == 401
+    assert client.get(
+        f"/admin/interviews/{uuid4()}"
+    ).status_code == 401
+
+def test_admin_lists_completed_interviews(integration_client):
+    client, db = integration_client
+    admin, secret = create_test_admin(db)
+
+    maria = Candidate(
+        full_name="Maria Ionescu",
+        email="maria.review@example.com",
+        age=26,
+        profession="Data Analyst",
+        location="București",
+        email_verified_at=datetime.now(timezone.utc),
+    )
+
+    db.add(maria)
+    db.flush()
+
+    attempt = InterviewAttempt(
+        candidate_id=maria.id,
+        interview_id=uuid4(),
+        status="completed",
+        completed_at=datetime.now(timezone.utc),
+    )
+
+    db.add(attempt)
+    db.commit()
+
+    login = client.post(
+        "/admin/auth/login",
+        json=make_login_payload(secret),
+    )
+
+    assert login.status_code == 200
+
+    response = client.get("/admin/interviews")
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["attempt_id"] == str(attempt.id)
+    assert response.json()[0]["candidate_name"] == "Maria Ionescu"
+    assert "age" not in response.json()[0]
+
+def test_admin_can_read_completed_transcript(
+    integration_client,
+    monkeypatch,
+):
+    client, db = integration_client
+    admin, secret = create_test_admin(db)
+
+    maria = Candidate(
+        full_name="Maria Ionescu",
+        email="maria.transcript@example.com",
+        age=26,
+        profession="Data Analyst",
+        location="București",
+        email_verified_at=datetime.now(timezone.utc),
+    )
+
+    db.add(maria)
+    db.flush()
+
+    interview_id = uuid4()
+
+    attempt = InterviewAttempt(
+        candidate_id=maria.id,
+        interview_id=interview_id,
+        status="completed",
+        completed_at=datetime.now(timezone.utc),
+    )
+
+    db.add(attempt)
+    db.commit()
+
+    received_ids = []
+
+    def fake_transcript(requested_id):
+        received_ids.append(requested_id)
+
+        return {
+            "topic": "Data Analysis",
+            "stage": "SUMMARY",
+            "transcript": [
+                {
+                    "question_number": 1,
+                    "question": "Tell me about yourself.",
+                    "answer": "I am a Data Analyst.",
+                },
+            ],
+        }
+
+    monkeypatch.setattr(
+        "app.main.get_ai_interview_transcript",
+        fake_transcript,
+    )
+
+    login = client.post(
+        "/admin/auth/login",
+        json=make_login_payload(secret),
+    )
+
+    assert login.status_code == 200
+
+    response = client.get(
+        f"/admin/interviews/{attempt.id}"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["candidate_name"] == "Maria Ionescu"
+    assert response.json()["transcript"][0]["answer"] == "I am a Data Analyst."
+    assert received_ids == [interview_id]
+
+def test_candidate_cannot_review_interviews(integration_client):
+    client, db = integration_client
+
+    candidate = Candidate(
+        full_name="Test Candidate",
+        email="candidate.noadmin@example.com",
+        age=26,
+        profession="Developer",
+        location="Cluj-Napoca",
+        email_verified_at=datetime.now(timezone.utc),
+    )
+
+    db.add(candidate)
+    db.flush()
+
+    token = create_candidate_session(db, candidate.id)
+    db.commit()
+
+    client.cookies.set(
+        "interviewhub_session",
+        token,
+        path="/",
+    )
+
+    assert client.get("/admin/interviews").status_code == 401
+    assert client.get(
+        f"/admin/interviews/{uuid4()}"
+    ).status_code == 401
+
+def test_admin_cannot_review_pending_interview(integration_client):
+    client, db = integration_client
+    admin, secret = create_test_admin(db)
+
+    candidate = Candidate(
+        full_name="Pending Candidate",
+        email="pending.review@example.com",
+        age=26,
+        profession="Developer",
+        location="Cluj-Napoca",
+        email_verified_at=datetime.now(timezone.utc),
+    )
+
+    db.add(candidate)
+    db.flush()
+
+    attempt = InterviewAttempt(
+        candidate_id=candidate.id,
+        status="pending",
+    )
+
+    db.add(attempt)
+    db.commit()
+
+    login = client.post(
+        "/admin/auth/login",
+        json=make_login_payload(secret),
+    )
+
+    assert login.status_code == 200
+
+    listed = client.get("/admin/interviews")
+
+    assert listed.status_code == 200
+    assert str(attempt.id) not in [
+        item["attempt_id"] for item in listed.json()
+    ]
+
+    response = client.get(
+        f"/admin/interviews/{attempt.id}"
+    )
+
+    assert response.status_code == 404
+
+def test_admin_review_handles_engine_outage(
+    integration_client,
+    monkeypatch,
+):
+    client, db = integration_client
+    admin, secret = create_test_admin(db)
+
+    candidate = Candidate(
+        full_name="Completed Candidate",
+        email="outage.review@example.com",
+        age=26,
+        profession="Developer",
+        location="Cluj-Napoca",
+        email_verified_at=datetime.now(timezone.utc),
+    )
+
+    db.add(candidate)
+    db.flush()
+
+    attempt = InterviewAttempt(
+        candidate_id=candidate.id,
+        interview_id=uuid4(),
+        status="completed",
+        completed_at=datetime.now(timezone.utc),
+    )
+
+    db.add(attempt)
+    db.commit()
+
+    def unavailable_transcript(interview_id):
+        raise AIEngineUnavailableError(
+            "Connection failed"
+        )
+
+    monkeypatch.setattr(
+        "app.main.get_ai_interview_transcript",
+        unavailable_transcript,
+    )
+
+    login = client.post(
+        "/admin/auth/login",
+        json=make_login_payload(secret),
+    )
+
+    assert login.status_code == 200
+
+    response = client.get(
+        f"/admin/interviews/{attempt.id}"
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "Interview transcript is unavailable"
+    }

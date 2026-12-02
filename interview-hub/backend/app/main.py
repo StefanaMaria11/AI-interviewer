@@ -3,7 +3,7 @@ import os
 from datetime import datetime, timezone
 
 from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks, Request, Response
-from uuid import uuid4
+from uuid import uuid4, UUID
 
 from sqlalchemy import text, select
 from sqlalchemy.orm import Session
@@ -16,6 +16,7 @@ from app.models.interview_attempt import InterviewAttempt
 
 from app.schemas.candidate import CandidateCreate
 from app.schemas.admin_auth import AdminLoginRequest
+from app.schemas.admin_interview import AdminInterviewDetail, AdminInterviewListItem
 from app.schemas.email_verification import VerifyEmailRequest
 from app.schemas.login import LoginRequest, CompleteLoginRequest
 from app.schemas.interview_attempt import InterviewAttemptResponse
@@ -31,7 +32,7 @@ from app.services.admin_password_service import verify_admin_password
 from app.services.admin_mfa_service import verify_admin_totp
 from app.services.admin_session_service import create_admin_session, get_authenticated_admin, revoke_admin_session
 from app.services.interview_attempt_service import get_or_create_attempt, get_candidate_attempt
-from app.services.ai_engine_service import start_ai_interview, AIEngineUnavailableError, get_ai_interview_state, submit_ai_answer, AIEngineConflictError
+from app.services.ai_engine_service import start_ai_interview, AIEngineUnavailableError, get_ai_interview_state, get_ai_interview_transcript, submit_ai_answer, AIEngineConflictError
 
 app = FastAPI(
     title="InterviewHub API",
@@ -420,6 +421,100 @@ def logout_admin(
     )
 
     return {"message": "Administrator logged out successfully"}
+
+@app.get(
+    "/admin/interviews",
+    response_model=list[AdminInterviewListItem],
+)
+def list_admin_interviews(
+    admin: Admin = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    rows = db.execute(
+        select(InterviewAttempt, Candidate)
+        .join(
+            Candidate,
+            Candidate.id == InterviewAttempt.candidate_id,
+        )
+        .where(
+            InterviewAttempt.status == "completed"
+        )
+        .order_by(
+            InterviewAttempt.completed_at.desc().nulls_last(),
+            InterviewAttempt.id.desc(),
+        )
+        .limit(100)
+    ).all()
+
+    return [
+        {
+            "attempt_id": attempt.id,
+            "candidate_name": candidate.full_name,
+            "candidate_email": candidate.email,
+            "profession": candidate.profession,
+            "status": attempt.status,
+            "completed_at": attempt.completed_at,
+        }
+        for attempt, candidate in rows
+    ]
+
+@app.get(
+    "/admin/interviews/{attempt_id}",
+    response_model=AdminInterviewDetail,
+)
+def get_admin_interview(
+    attempt_id: UUID,
+    admin: Admin = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.execute(
+        select(InterviewAttempt, Candidate)
+        .join(
+            Candidate,
+            Candidate.id == InterviewAttempt.candidate_id,
+        )
+        .where(
+            InterviewAttempt.id == attempt_id,
+            InterviewAttempt.status == "completed",
+        )
+    ).one_or_none()
+
+    if row is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Completed interview not found",
+        )
+
+    attempt, candidate = row
+
+    if attempt.interview_id is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Interview transcript is unavailable",
+        )
+
+    try:
+        interview = get_ai_interview_transcript(
+            attempt.interview_id
+        )
+
+    except AIEngineUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Interview transcript is unavailable",
+        ) from exc
+
+    return {
+        "attempt_id": attempt.id,
+        "candidate_name": candidate.full_name,
+        "candidate_email": candidate.email,
+        "profession": candidate.profession,
+        "status": attempt.status,
+        "completed_at": attempt.completed_at,
+        "topic": interview["topic"],
+        "stage": interview["stage"],
+        "transcript": interview["transcript"],
+    }
 
 @app.post(
     "/interviews/attempt",
