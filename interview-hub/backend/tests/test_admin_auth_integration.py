@@ -446,3 +446,191 @@ def test_admin_review_handles_engine_outage(
     assert response.json() == {
         "detail": "Interview transcript is unavailable"
     }
+
+def create_summary_test_attempt(db, status="completed"):
+    candidate = Candidate(
+        full_name="Summary Test Candidate",
+        email="summary.test@example.com",
+        age=26,
+        profession="Software Engineer",
+        location="Cluj-Napoca",
+        email_verified_at=datetime.now(timezone.utc),
+    )
+
+    db.add(candidate)
+    db.flush()
+
+    attempt = InterviewAttempt(
+        candidate_id=candidate.id,
+        interview_id=uuid4() if status != "pending" else None,
+        status=status,
+        completed_at=(
+            datetime.now(timezone.utc)
+            if status == "completed"
+            else None
+        ),
+    )
+
+    db.add(attempt)
+    db.commit()
+
+    return candidate, attempt
+
+def test_summary_requires_admin(integration_client):
+    client, db = integration_client
+
+    _, attempt = create_summary_test_attempt(db)
+
+    response = client.post(
+        f"/admin/interviews/{attempt.id}/summary"
+    )
+
+    assert response.status_code == 401
+
+def test_candidate_cannot_generate_summary(
+    integration_client,
+):
+    client, db = integration_client
+
+    candidate, attempt = create_summary_test_attempt(db)
+
+    token = create_candidate_session(db, candidate.id)
+    db.commit()
+
+    client.cookies.set(
+        "interviewhub_session",
+        token,
+        path="/",
+    )
+
+    response = client.post(
+        f"/admin/interviews/{attempt.id}/summary"
+    )
+
+    assert response.status_code == 401
+
+def test_admin_can_generate_summary(
+    integration_client,
+    monkeypatch,
+):
+    client, db = integration_client
+    admin, secret = create_test_admin(db)
+
+    _, attempt = create_summary_test_attempt(db)
+
+    expected_summary = (
+        "The candidate demonstrated Python experience."
+    )
+
+    received_ids = []
+
+    def fake_summary(interview_id):
+        received_ids.append(interview_id)
+
+        return {
+            "summary": expected_summary,
+        }
+
+    monkeypatch.setattr(
+        "app.main.generate_ai_interview_summary",
+        fake_summary,
+    )
+
+    login = client.post(
+        "/admin/auth/login",
+        json=make_login_payload(secret),
+    )
+
+    assert login.status_code == 200
+
+    response = client.post(
+        f"/admin/interviews/{attempt.id}/summary"
+    )
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "attempt_id": str(attempt.id),
+        "summary": expected_summary,
+    }
+
+    assert received_ids == [attempt.interview_id]
+
+def test_admin_cannot_summarize_pending_interview(
+    integration_client,
+):
+    client, db = integration_client
+    admin, secret = create_test_admin(db)
+
+    _, attempt = create_summary_test_attempt(
+        db,
+        status="pending",
+    )
+
+    login = client.post(
+        "/admin/auth/login",
+        json=make_login_payload(secret),
+    )
+
+    assert login.status_code == 200
+
+    response = client.post(
+        f"/admin/interviews/{attempt.id}/summary"
+    )
+
+    assert response.status_code == 404
+
+def test_admin_summary_missing_interview(
+    integration_client,
+):
+    client, db = integration_client
+    admin, secret = create_test_admin(db)
+
+    login = client.post(
+        "/admin/auth/login",
+        json=make_login_payload(secret),
+    )
+
+    assert login.status_code == 200
+
+    response = client.post(
+        f"/admin/interviews/{uuid4()}/summary"
+    )
+
+    assert response.status_code == 404
+
+def test_admin_summary_handles_engine_outage(
+    integration_client,
+    monkeypatch,
+):
+    client, db = integration_client
+    admin, secret = create_test_admin(db)
+
+    _, attempt = create_summary_test_attempt(db)
+
+    def unavailable_summary(interview_id):
+        raise AIEngineUnavailableError(
+            "Connection failed"
+        )
+
+    monkeypatch.setattr(
+        "app.main.generate_ai_interview_summary",
+        unavailable_summary,
+    )
+
+    login = client.post(
+        "/admin/auth/login",
+        json=make_login_payload(secret),
+    )
+
+    assert login.status_code == 200
+
+    response = client.post(
+        f"/admin/interviews/{attempt.id}/summary"
+    )
+
+    assert response.status_code == 503
+
+    assert response.json() == {
+        "detail": "Interview summary is unavailable",
+    }

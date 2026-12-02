@@ -366,3 +366,53 @@ def get_ai_interview_transcript(interview_id: UUID) -> dict:
         "stage": payload["stage"],
         "transcript": transcript,
     }
+
+def generate_ai_interview_summary(interview_id: UUID) -> dict:
+    base_url = os.getenv(
+        "AI_ENGINE_URL",
+        "http://127.0.0.1:8000",
+    ).rstrip("/")
+
+    api_key = os.getenv("AI_ENGINE_INTERNAL_KEY")
+
+    if not api_key:
+        raise AIEngineUnavailableError(
+            "AI engine credentials are not configured"
+        )
+
+    try:
+        response = httpx.post(
+            f"{base_url}/internal/interviews/"
+            f"{interview_id}/summary",
+            headers={
+                "X-Internal-API-Key": api_key,
+            },
+            timeout=httpx.Timeout(
+                150.0,
+                connect=5.0,
+            ),
+        )
+
+        response.raise_for_status()
+        payload = response.json()
+
+    except (httpx.HTTPError, ValueError) as exc:
+        raise AIEngineUnavailableError(
+            "Could not generate interview summary"
+        ) from exc
+
+    if not isinstance(payload, dict):
+        raise AIEngineUnavailableError(
+            "Invalid interview summary response"
+        )
+
+    summary = payload.get("summary")
+
+    if not isinstance(summary, str) or not summary.strip():
+        raise AIEngineUnavailableError(
+            "AI engine returned an invalid summary"
+        )
+
+    return {
+        "summary": summary,
+    }

@@ -16,7 +16,7 @@ from app.models.interview_attempt import InterviewAttempt
 
 from app.schemas.candidate import CandidateCreate
 from app.schemas.admin_auth import AdminLoginRequest
-from app.schemas.admin_interview import AdminInterviewDetail, AdminInterviewListItem
+from app.schemas.admin_interview import AdminInterviewDetail, AdminInterviewListItem, AdminInterviewSummary
 from app.schemas.email_verification import VerifyEmailRequest
 from app.schemas.login import LoginRequest, CompleteLoginRequest
 from app.schemas.interview_attempt import InterviewAttemptResponse
@@ -32,7 +32,7 @@ from app.services.admin_password_service import verify_admin_password
 from app.services.admin_mfa_service import verify_admin_totp
 from app.services.admin_session_service import create_admin_session, get_authenticated_admin, revoke_admin_session
 from app.services.interview_attempt_service import get_or_create_attempt, get_candidate_attempt
-from app.services.ai_engine_service import start_ai_interview, AIEngineUnavailableError, get_ai_interview_state, get_ai_interview_transcript, submit_ai_answer, AIEngineConflictError
+from app.services.ai_engine_service import start_ai_interview, AIEngineUnavailableError, get_ai_interview_state, get_ai_interview_transcript, submit_ai_answer, AIEngineConflictError, generate_ai_interview_summary
 
 app = FastAPI(
     title="InterviewHub API",
@@ -514,6 +514,51 @@ def get_admin_interview(
         "topic": interview["topic"],
         "stage": interview["stage"],
         "transcript": interview["transcript"],
+    }
+
+@app.post(
+    "/admin/interviews/{attempt_id}/summary",
+    response_model=AdminInterviewSummary,
+)
+def generate_admin_interview_summary(
+    attempt_id: UUID,
+    admin: Admin = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    attempt = db.scalar(
+        select(InterviewAttempt)
+        .where(
+            InterviewAttempt.id == attempt_id,
+            InterviewAttempt.status == "completed",
+        )
+    )
+
+    if attempt is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Completed interview not found",
+        )
+
+    if attempt.interview_id is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Interview summary is unavailable",
+        )
+
+    try:
+        result = generate_ai_interview_summary(
+            attempt.interview_id
+        )
+
+    except AIEngineUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Interview summary is unavailable",
+        ) from exc
+
+    return {
+        "attempt_id": attempt.id,
+        "summary": result["summary"],
     }
 
 @app.post(

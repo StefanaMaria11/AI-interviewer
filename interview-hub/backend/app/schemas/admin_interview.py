@@ -21,3 +21,7 @@ class AdminInterviewDetail(AdminInterviewListItem):
     topic: str
     stage: Literal["SUMMARY", "END"]
     transcript: list[AdminTranscriptEntry]
+
+class AdminInterviewSummary(BaseModel):
+    attempt_id: UUID
+    summary: str
