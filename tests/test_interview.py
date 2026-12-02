@@ -11,7 +11,9 @@ client = TestClient(
 )
 
 def fake_generate_question(interview):
-    return "Fake interview question?"
+    question = "Fake interview question?"
+    interview.questions.append(question)
+    return question
 
 def fake_generate_summary(interview):
     interview.summary = "Fake summary"
@@ -133,8 +135,8 @@ def test_summary():
         )
         assert response.status_code == 200
 
-    response = client.get(
-        f"/interview/{interview_id}/summary"
+    response = client.post(
+        f"/internal/interviews/{interview_id}/summary"
     )
 
     assert response.status_code == 200
@@ -152,8 +154,8 @@ def test_summary_before_interview_completion():
 
     interview_id = start.json()["interview_id"]
 
-    response = client.get(
-        f"/interview/{interview_id}/summary"
+    response = client.post(
+        f"/internal/interviews/{interview_id}/summary"
     )
 
     assert response.status_code == 409
@@ -178,8 +180,8 @@ def test_cannot_answer_completed_interview():
         assert response.status_code == 200
 
     # Generate the final summary
-    summary_response = client.get(
-        f"/interview/{interview_id}/summary"
+    summary_response = client.post(
+        f"/internal/interviews/{interview_id}/summary"
     )
 
     assert summary_response.status_code == 200
@@ -225,12 +227,12 @@ def test_summary_generated_only_once(monkeypatch):
         assert response.status_code == 200
 
     # Request summary twice
-    first = client.get(
-        f"/interview/{interview_id}/summary"
+    first = client.post(
+        f"/internal/interviews/{interview_id}/summary"
     )
 
-    second = client.get(
-        f"/interview/{interview_id}/summary"
+    second = client.post(
+        f"/internal/interviews/{interview_id}/summary"
     )
 
     assert first.status_code == 200
@@ -276,7 +278,7 @@ def test_feedback_endpoint(monkeypatch):
             json={"answer": "I built a FastAPI application."}
         )
 
-    client.get(f"/interview/{interview_id}/summary")
+    client.post(f"/internal/interviews/{interview_id}/summary")
 
     # Request feedback
     response = client.post(
@@ -305,7 +307,7 @@ def test_feedback_endpoint_handles_invalid_evidence(monkeypatch):
             json={"answer": "I built a FastAPI application."}
         )
 
-    client.get(f"/interview/{interview_id}/summary")
+    client.post(f"/internal/interviews/{interview_id}/summary")
 
     def invalid_feedback(interview):
         raise ValueError("Feedback evidence not found")

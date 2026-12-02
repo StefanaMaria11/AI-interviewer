@@ -254,37 +254,74 @@ def get_interview(interview_id: UUID = Path(..., description="ID of the intervie
         )
     return interview
 
-@app.get(
-    "/interview/{interview_id}/summary",
+
+@app.post(
+    "/internal/interviews/{interview_id}/summary",
     dependencies=[Depends(require_internal_key)],
     include_in_schema=False,
 )
-def get_summary(interview_id: UUID):
-    interview = storage_service.load_interview(interview_id)
+def generate_internal_interview_summary(
+    interview_id: UUID,
+):
+    data_folder = FilePath(storage_module.DATA_FOLDER)
+    data_folder.mkdir(parents=True, exist_ok=True)
 
-    if interview is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Interview not found"
+    lock_path = data_folder / f".interview_{interview_id}.lock"
+
+    with lock_path.open("a+") as lock_file:
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+
+        interview = storage_service.load_interview(
+            interview_id
         )
 
-    if interview.stage not in (
-        InterviewStage.SUMMARY,
-        InterviewStage.END
-    ):
-        raise HTTPException(
-            status_code=409,
-            detail="Interview is not finished"
+        if interview is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Interview not found",
+            )
+
+        if interview.stage not in (
+            InterviewStage.SUMMARY,
+            InterviewStage.END,
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Interview is not finished",
+            )
+
+        if (
+            not interview.answers
+            or len(interview.questions) != len(interview.answers)
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Interview transcript is incomplete",
+            )
+
+        if interview.stage == InterviewStage.END:
+            if not interview.summary.strip():
+                raise HTTPException(
+                    status_code=409,
+                    detail="Stored interview summary is missing",
+                )
+
+            return {
+                "summary": interview.summary,
+            }
+
+        summary = interviewer_service.generate_summary(
+            interview
         )
 
-    if interview.stage == InterviewStage.END:
-        return {"summary": interview.summary}
+        storage_service.save_interview(
+            interview_id,
+            interview,
+        )
 
-    summary = interviewer_service.generate_summary(interview)
-
-    storage_service.save_interview(interview_id, interview)
-
-    return {"summary": summary}
+        return {
+            "summary": summary,
+        }
 
 @app.post(
     "/interview/{interview_id}/feedback",
