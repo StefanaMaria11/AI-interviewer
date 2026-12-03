@@ -3,10 +3,17 @@ from fastapi.testclient import TestClient
 from backend.main import app, interviewer_service
 from backend.models.interview import InterviewStage, InterviewFeedback, FeedbackPoint
 
-client = TestClient(app)
+client = TestClient(
+    app,
+    headers={
+        "X-Internal-API-Key": "test-internal-secret",
+    },
+)
 
 def fake_generate_question(interview):
-    return "Fake interview question?"
+    question = "Fake interview question?"
+    interview.questions.append(question)
+    return question
 
 def fake_generate_summary(interview):
     interview.summary = "Fake summary"
@@ -16,6 +23,11 @@ def fake_generate_summary(interview):
 
 @pytest.fixture(autouse=True)
 def mock_llm(monkeypatch):
+    monkeypatch.setenv(
+        "AI_ENGINE_INTERNAL_KEY",
+        "test-internal-secret",
+    )
+    
     monkeypatch.setattr(
         interviewer_service,
         "generate_question",
@@ -123,8 +135,8 @@ def test_summary():
         )
         assert response.status_code == 200
 
-    response = client.get(
-        f"/interview/{interview_id}/summary"
+    response = client.post(
+        f"/internal/interviews/{interview_id}/summary"
     )
 
     assert response.status_code == 200
@@ -142,8 +154,8 @@ def test_summary_before_interview_completion():
 
     interview_id = start.json()["interview_id"]
 
-    response = client.get(
-        f"/interview/{interview_id}/summary"
+    response = client.post(
+        f"/internal/interviews/{interview_id}/summary"
     )
 
     assert response.status_code == 409
@@ -168,8 +180,8 @@ def test_cannot_answer_completed_interview():
         assert response.status_code == 200
 
     # Generate the final summary
-    summary_response = client.get(
-        f"/interview/{interview_id}/summary"
+    summary_response = client.post(
+        f"/internal/interviews/{interview_id}/summary"
     )
 
     assert summary_response.status_code == 200
@@ -215,12 +227,12 @@ def test_summary_generated_only_once(monkeypatch):
         assert response.status_code == 200
 
     # Request summary twice
-    first = client.get(
-        f"/interview/{interview_id}/summary"
+    first = client.post(
+        f"/internal/interviews/{interview_id}/summary"
     )
 
-    second = client.get(
-        f"/interview/{interview_id}/summary"
+    second = client.post(
+        f"/internal/interviews/{interview_id}/summary"
     )
 
     assert first.status_code == 200
@@ -266,12 +278,10 @@ def test_feedback_endpoint(monkeypatch):
             json={"answer": "I built a FastAPI application."}
         )
 
-    client.get(f"/interview/{interview_id}/summary")
+    client.post(f"/internal/interviews/{interview_id}/summary")
 
     # Request feedback
-    response = client.post(
-        f"/interview/{interview_id}/feedback"
-    )
+    response = client.post(f"/internal/interviews/{interview_id}/feedback")
 
     assert response.status_code == 200
     assert response.json()["feedback"] == expected_feedback.model_dump()
@@ -295,7 +305,7 @@ def test_feedback_endpoint_handles_invalid_evidence(monkeypatch):
             json={"answer": "I built a FastAPI application."}
         )
 
-    client.get(f"/interview/{interview_id}/summary")
+    client.post(f"/internal/interviews/{interview_id}/summary")
 
     def invalid_feedback(interview):
         raise ValueError("Feedback evidence not found")
@@ -306,9 +316,7 @@ def test_feedback_endpoint_handles_invalid_evidence(monkeypatch):
         invalid_feedback
     )
 
-    response = client.post(
-        f"/interview/{interview_id}/feedback"
-    )
+    response = client.post(f"/internal/interviews/{interview_id}/feedback")
 
     assert response.status_code == 502
     assert response.json() == {
