@@ -1,0 +1,138 @@
+.position-card {
+    padding: 28px;
+
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-large);
+    box-shadow: var(--shadow-small);
+}
+
+.position-card-header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.position-card-icon {
+    width: 52px;
+    height: 52px;
+    flex-shrink: 0;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    background-color: var(--color-primary-light);
+    color: var(--color-primary);
+    border-radius: var(--radius-medium);
+}
+
+.position-card-heading {
+    flex: 1;
+    min-width: 0;
+}
+
+.position-card-heading h3 {
+    margin: 0 0 6px;
+    font-size: 1.25rem;
+    font-weight: 700;
+}
+
+.position-card-heading p {
+    margin: 0;
+    color: var(--color-text-secondary);
+    font-size: 0.9rem;
+}
+
+.position-card-status {
+    padding: 6px 12px;
+
+    background-color: #e8f5ee;
+    color: var(--color-success);
+    border-radius: var(--radius-small);
+
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.position-card-description {
+    margin: 24px 0 18px;
+
+    color: var(--color-text-secondary);
+    line-height: 1.7;
+}
+
+.position-card-skills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.position-card-skill {
+    padding: 8px 12px;
+
+    background-color: var(--color-background);
+    color: var(--color-text-secondary);
+    border-radius: var(--radius-small);
+
+    font-size: 0.8rem;
+}
+
+.position-card-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+
+    margin-top: 24px;
+    padding-top: 20px;
+    border-top: 1px solid var(--color-border);
+}
+
+.position-card-question-count {
+    color: var(--color-text-secondary);
+    font-size: 0.9rem;
+}
+
+.position-card-apply {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+
+    padding: 12px 20px;
+
+    background-color: var(--color-primary);
+    color: var(--color-surface);
+    border-radius: var(--radius-medium);
+
+    font-size: 0.9rem;
+    font-weight: 600;
+
+    transition: background-color 0.2s ease;
+}
+
+.position-card-apply:hover {
+    background-color: var(--color-primary-hover);
+}
+
+@media (max-width: 640px) {
+    .position-card {
+        padding: 20px;
+    }
+
+    .position-card-header {
+        flex-wrap: wrap;
+        gap: 12px;
+    }
+
+    .position-card-heading h3 {
+        font-size: 1.1rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .position-card-apply {
+        transition: none;
+    }
+}

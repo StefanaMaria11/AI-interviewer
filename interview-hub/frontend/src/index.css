@@ -1,7 +1,36 @@
 :root {
-    font-family: Inter, system-ui, sans-serif;
-    color: #263238;
-    background-color: #f7f8fa;
+    --color-background: #f7f7fa;
+    --color-surface: #ffffff;
+
+    --color-text-primary: #252b42;
+    --color-text-secondary: #62687c;
+
+    --color-primary: #5968b8;
+    --color-primary-hover: #4856a0;
+    --color-primary-light: #eaebf8;
+
+    --color-lavender: #dadcf4;
+    --color-peach: #f1d9ca;
+
+    --color-border: #e2e4ed;
+
+    --color-success: #287a53;
+    --color-error: #b54747;
+
+    --font-body: Inter, system-ui, sans-serif;
+    --font-heading: Manrope, system-ui, sans-serif;
+
+    --radius-small: 8px;
+    --radius-medium: 12px;
+    --radius-large: 20px;
+
+    --shadow-small: 0 2px 8px rgba(37, 43, 66, 0.05);
+
+    --content-width: 1200px;
+
+    font-family: var(--font-body);
+    color: var(--color-text-primary);
+    background-color: var(--color-background);
 
     font-synthesis: none;
     text-rendering: optimizeLegibility;
@@ -13,10 +42,21 @@
     box-sizing: border-box;
 }
 
+html {
+    scroll-behavior: smooth;
+}
+
 body {
     margin: 0;
     min-width: 320px;
     min-height: 100vh;
+}
+
+h1,
+h2,
+h3,
+h4 {
+    font-family: var(--font-heading);
 }
 
 button,
@@ -24,4 +64,33 @@ input,
 textarea,
 select {
     font: inherit;
+}
+
+button {
+    cursor: pointer;
+}
+
+button:disabled {
+    cursor: not-allowed;
+}
+
+a {
+    color: inherit;
+    text-decoration: none;
+}
+
+img {
+    display: block;
+    max-width: 100%;
+}
+
+:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
 }
