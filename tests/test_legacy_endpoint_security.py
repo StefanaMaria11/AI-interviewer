@@ -47,7 +47,7 @@ def security_client(monkeypatch, tmp_path):
         ),
         (
             "POST",
-            f"/interview/{uuid4()}/feedback",
+            f"/internal/interviews/{uuid4()}/feedback",
             None,
         ),
     ],

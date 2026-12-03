@@ -281,9 +281,7 @@ def test_feedback_endpoint(monkeypatch):
     client.post(f"/internal/interviews/{interview_id}/summary")
 
     # Request feedback
-    response = client.post(
-        f"/interview/{interview_id}/feedback"
-    )
+    response = client.post(f"/internal/interviews/{interview_id}/feedback")
 
     assert response.status_code == 200
     assert response.json()["feedback"] == expected_feedback.model_dump()
@@ -318,9 +316,7 @@ def test_feedback_endpoint_handles_invalid_evidence(monkeypatch):
         invalid_feedback
     )
 
-    response = client.post(
-        f"/interview/{interview_id}/feedback"
-    )
+    response = client.post(f"/internal/interviews/{interview_id}/feedback")
 
     assert response.status_code == 502
     assert response.json() == {

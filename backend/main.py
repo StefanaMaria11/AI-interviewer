@@ -324,43 +324,82 @@ def generate_internal_interview_summary(
         }
 
 @app.post(
-    "/interview/{interview_id}/feedback",
+    "/internal/interviews/{interview_id}/feedback",
     dependencies=[Depends(require_internal_key)],
     include_in_schema=False,
 )
-def get_feedback(interview_id: UUID):
-    interview = storage_service.load_interview(interview_id)
+def generate_internal_interview_feedback(
+    interview_id: UUID,
+):
+    data_folder = FilePath(storage_module.DATA_FOLDER)
+    data_folder.mkdir(parents=True, exist_ok=True)
 
-    if interview is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Interview not found"
+    lock_path = data_folder / f".interview_{interview_id}.lock"
+
+    with lock_path.open("a+") as lock_file:
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+
+        interview = storage_service.load_interview(
+            interview_id
         )
 
-    if interview.stage != InterviewStage.END:
-        raise HTTPException(
-            status_code=409,
-            detail="Interview is not finished"
-        )
+        if interview is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Interview not found",
+            )
 
-    try:
-        feedback = interviewer_service.generate_feedback(interview)
+        if interview.stage != InterviewStage.END:
+            raise HTTPException(
+                status_code=409,
+                detail="Interview summary must be generated first",
+            )
 
-    except ValueError as e:
-        logger.warning(
-            "Feedback validation failed for interview %s: %s",
+        if not interview.summary.strip():
+            raise HTTPException(
+                status_code=409,
+                detail="Stored interview summary is missing",
+            )
+
+        if (
+            not interview.answers
+            or len(interview.questions) != len(interview.answers)
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Interview transcript is incomplete",
+            )
+
+        if interview.feedback is not None:
+            return {
+                "feedback": interview.feedback.model_dump(),
+            }
+
+        try:
+            feedback = interviewer_service.generate_feedback(
+                interview
+            )
+
+        except ValueError as exc:
+            logger.warning(
+                "Feedback validation failed for interview %s",
+                interview_id,
+            )
+
+            raise HTTPException(
+                status_code=502,
+                detail="AI feedback could not be validated",
+            ) from exc
+
+        storage_service.save_interview(
             interview_id,
-            e
+            interview,
         )
-        
-        raise HTTPException(
-            status_code=502,
-            detail="AI feedback could not be validated"
-        ) from e
 
-    storage_service.save_interview(interview_id, interview)
+        return {
+            "feedback": feedback.model_dump(),
+        }
 
-    return {"feedback": feedback.model_dump()}
 
 @app.get(
     "/internal/interviews/{interview_id}/state",
