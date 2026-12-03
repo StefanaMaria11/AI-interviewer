@@ -18,9 +18,27 @@ from app.models.interview_attempt import InterviewAttempt
 from app.services.admin_password_service import hash_admin_password
 from app.services.admin_mfa_service import encrypt_totp_secret
 from app.services.session_service import create_candidate_session
-from app.services.ai_engine_service import AIEngineUnavailableError
+from app.services.ai_engine_service import AIEngineUnavailableError, AIEngineConflictError, AIEngineInvalidFeedbackError
 
 TEST_PASSWORD = "Integration-Test-Password-2026"
+
+EXPECTED_FEEDBACK = {
+    "strengths": [
+        {
+            "observation": "Python experience",
+            "evidence": "I developed a FastAPI application.",
+            "suggestion": None,
+        },
+    ],
+    "improvements": [
+        {
+            "observation": "Limited technical detail",
+            "evidence": "I used a database.",
+            "suggestion": "Explain the database architecture.",
+        },
+    ],
+    "overall_feedback": "The candidate described backend development experience.",
+}
 
 @pytest.fixture(scope="module")
 def test_engine():
@@ -633,4 +651,188 @@ def test_admin_summary_handles_engine_outage(
 
     assert response.json() == {
         "detail": "Interview summary is unavailable",
+    }
+    
+def test_feedback_requires_admin(integration_client):
+    client, db = integration_client
+
+    _, attempt = create_summary_test_attempt(db)
+
+    response = client.post(
+        f"/admin/interviews/{attempt.id}/feedback"
+    )
+
+    assert response.status_code == 401
+
+def test_candidate_cannot_generate_feedback(
+    integration_client,
+):
+    client, db = integration_client
+
+    candidate, attempt = create_summary_test_attempt(db)
+
+    token = create_candidate_session(db, candidate.id)
+    db.commit()
+
+    client.cookies.set(
+        "interviewhub_session",
+        token,
+        path="/",
+    )
+
+    response = client.post(
+        f"/admin/interviews/{attempt.id}/feedback"
+    )
+
+    assert response.status_code == 401
+
+def test_admin_can_generate_feedback(
+    integration_client,
+    monkeypatch,
+):
+    client, db = integration_client
+    admin, secret = create_test_admin(db)
+
+    _, attempt = create_summary_test_attempt(db)
+
+    received_ids = []
+
+    def fake_feedback(interview_id):
+        received_ids.append(interview_id)
+
+        return {
+            "feedback": EXPECTED_FEEDBACK,
+        }
+
+    monkeypatch.setattr(
+        "app.main.generate_ai_interview_feedback",
+        fake_feedback,
+    )
+
+    login = client.post(
+        "/admin/auth/login",
+        json=make_login_payload(secret),
+    )
+
+    assert login.status_code == 200
+
+    response = client.post(
+        f"/admin/interviews/{attempt.id}/feedback"
+    )
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "attempt_id": str(attempt.id),
+        "feedback": EXPECTED_FEEDBACK,
+    }
+
+    assert received_ids == [attempt.interview_id]
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        "pending",
+        "in_progress",
+    ],
+)
+def test_admin_cannot_generate_feedback_for_unfinished_interview(
+    integration_client,
+    status,
+):
+    client, db = integration_client
+    admin, secret = create_test_admin(db)
+
+    _, attempt = create_summary_test_attempt(
+        db,
+        status=status,
+    )
+
+    login = client.post(
+        "/admin/auth/login",
+        json=make_login_payload(secret),
+    )
+
+    assert login.status_code == 200
+
+    response = client.post(
+        f"/admin/interviews/{attempt.id}/feedback"
+    )
+
+    assert response.status_code == 404
+
+def test_admin_feedback_missing_interview(
+    integration_client,
+):
+    client, db = integration_client
+    admin, secret = create_test_admin(db)
+
+    login = client.post(
+        "/admin/auth/login",
+        json=make_login_payload(secret),
+    )
+
+    assert login.status_code == 200
+
+    response = client.post(
+        f"/admin/interviews/{uuid4()}/feedback"
+    )
+
+    assert response.status_code == 404
+
+@pytest.mark.parametrize(
+    "error,expected_status,expected_detail",
+    [
+        (
+            AIEngineConflictError,
+            409,
+            "Interview is not ready for feedback generation",
+        ),
+        (
+            AIEngineInvalidFeedbackError,
+            502,
+            "AI feedback could not be validated",
+        ),
+        (
+            AIEngineUnavailableError,
+            503,
+            "Interview feedback is unavailable",
+        ),
+    ],
+)
+def test_admin_feedback_handles_engine_errors(
+    integration_client,
+    monkeypatch,
+    error,
+    expected_status,
+    expected_detail,
+):
+    client, db = integration_client
+    admin, secret = create_test_admin(db)
+
+    _, attempt = create_summary_test_attempt(db)
+
+    def failed_feedback(interview_id):
+        raise error("Simulated AI engine error")
+
+    monkeypatch.setattr(
+        "app.main.generate_ai_interview_feedback",
+        failed_feedback,
+    )
+
+    login = client.post(
+        "/admin/auth/login",
+        json=make_login_payload(secret),
+    )
+
+    assert login.status_code == 200
+
+    response = client.post(
+        f"/admin/interviews/{attempt.id}/feedback"
+    )
+
+    assert response.status_code == expected_status
+
+    assert response.json() == {
+        "detail": expected_detail,
     }

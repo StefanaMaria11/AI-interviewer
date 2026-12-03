@@ -16,7 +16,7 @@ from app.models.interview_attempt import InterviewAttempt
 
 from app.schemas.candidate import CandidateCreate
 from app.schemas.admin_auth import AdminLoginRequest
-from app.schemas.admin_interview import AdminInterviewDetail, AdminInterviewListItem, AdminInterviewSummary
+from app.schemas.admin_interview import AdminInterviewDetail, AdminInterviewListItem, AdminInterviewSummary, AdminInterviewFeedback
 from app.schemas.email_verification import VerifyEmailRequest
 from app.schemas.login import LoginRequest, CompleteLoginRequest
 from app.schemas.interview_attempt import InterviewAttemptResponse
@@ -32,7 +32,7 @@ from app.services.admin_password_service import verify_admin_password
 from app.services.admin_mfa_service import verify_admin_totp
 from app.services.admin_session_service import create_admin_session, get_authenticated_admin, revoke_admin_session
 from app.services.interview_attempt_service import get_or_create_attempt, get_candidate_attempt
-from app.services.ai_engine_service import start_ai_interview, AIEngineUnavailableError, get_ai_interview_state, get_ai_interview_transcript, submit_ai_answer, AIEngineConflictError, generate_ai_interview_summary
+from app.services.ai_engine_service import start_ai_interview, AIEngineUnavailableError, get_ai_interview_state, get_ai_interview_transcript, submit_ai_answer, AIEngineConflictError, generate_ai_interview_summary, generate_ai_interview_feedback, AIEngineInvalidFeedbackError
 
 app = FastAPI(
     title="InterviewHub API",
@@ -559,6 +559,63 @@ def generate_admin_interview_summary(
     return {
         "attempt_id": attempt.id,
         "summary": result["summary"],
+    }
+
+@app.post(
+    "/admin/interviews/{attempt_id}/feedback",
+    response_model=AdminInterviewFeedback,
+)
+def generate_admin_interview_feedback(
+    attempt_id: UUID,
+    admin: Admin = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    attempt = db.scalar(
+        select(InterviewAttempt)
+        .where(
+            InterviewAttempt.id == attempt_id,
+            InterviewAttempt.status == "completed",
+        )
+    )
+
+    if attempt is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Completed interview not found",
+        )
+
+    if attempt.interview_id is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Interview feedback is unavailable",
+        )
+
+    try:
+        result = generate_ai_interview_feedback(
+            attempt.interview_id
+        )
+
+    except AIEngineConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Interview is not ready for feedback generation",
+        ) from exc
+
+    except AIEngineInvalidFeedbackError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="AI feedback could not be validated",
+        ) from exc
+
+    except AIEngineUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Interview feedback is unavailable",
+        ) from exc
+
+    return {
+        "attempt_id": attempt.id,
+        "feedback": result["feedback"],
     }
 
 @app.post(

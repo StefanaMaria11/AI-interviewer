@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 class AdminInterviewListItem(BaseModel):
     attempt_id: UUID
@@ -25,3 +25,17 @@ class AdminInterviewDetail(AdminInterviewListItem):
 class AdminInterviewSummary(BaseModel):
     attempt_id: UUID
     summary: str
+
+class AdminFeedbackPoint(BaseModel):
+    observation: str = Field(min_length=1, pattern=r"\S")
+    evidence: str = Field(min_length=1, pattern=r"\S")
+    suggestion: str | None = None
+
+class InterviewFeedbackData(BaseModel):
+    strengths: list[AdminFeedbackPoint]
+    improvements: list[AdminFeedbackPoint]
+    overall_feedback: str = Field(min_length=1, pattern=r"\S")
+
+class AdminInterviewFeedback(BaseModel):
+    attempt_id: UUID
+    feedback: InterviewFeedbackData

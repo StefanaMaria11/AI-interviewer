@@ -1,12 +1,18 @@
 import os
-from uuid import UUID
-
 import httpx
+
+from uuid import UUID
+from pydantic import ValidationError
+
+from app.schemas.admin_interview import InterviewFeedbackData
 
 class AIEngineUnavailableError(Exception):
     pass
 
 class AIEngineConflictError(Exception):
+    pass
+
+class AIEngineInvalidFeedbackError(Exception):
     pass
 
 def start_ai_interview(
@@ -415,4 +421,72 @@ def generate_ai_interview_summary(interview_id: UUID) -> dict:
 
     return {
         "summary": summary,
+    }
+
+def generate_ai_interview_feedback(interview_id: UUID) -> dict:
+    base_url = os.getenv(
+        "AI_ENGINE_URL",
+        "http://127.0.0.1:8000",
+    ).rstrip("/")
+
+    api_key = os.getenv("AI_ENGINE_INTERNAL_KEY")
+
+    if not api_key:
+        raise AIEngineUnavailableError(
+            "AI engine credentials are not configured"
+        )
+
+    try:
+        response = httpx.post(
+            f"{base_url}/internal/interviews/"
+            f"{interview_id}/feedback",
+            headers={
+                "X-Internal-API-Key": api_key,
+            },
+            timeout=httpx.Timeout(
+                150.0,
+                connect=5.0,
+            ),
+        )
+
+        response.raise_for_status()
+
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 409:
+            raise AIEngineConflictError(
+                "Interview is not ready for feedback generation"
+            ) from exc
+
+        if exc.response.status_code == 502:
+            raise AIEngineInvalidFeedbackError(
+                "AI feedback could not be validated"
+            ) from exc
+
+        raise AIEngineUnavailableError(
+            "Could not generate interview feedback"
+        ) from exc
+
+    except httpx.HTTPError as exc:
+        raise AIEngineUnavailableError(
+            "Could not generate interview feedback"
+        ) from exc
+
+    try:
+        payload = response.json()
+
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid feedback response")
+
+        feedback = InterviewFeedbackData.model_validate(
+            payload.get("feedback"),
+            strict=True,
+        )
+
+    except (ValidationError, ValueError) as exc:
+        raise AIEngineInvalidFeedbackError(
+            "AI engine returned invalid feedback"
+        ) from exc
+
+    return {
+        "feedback": feedback.model_dump(),
     }
