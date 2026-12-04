@@ -1,11 +1,59 @@
+import { useEffect, useState } from 'react';
+
 import loungeHero from '../../assets/images/lounge-hero.webp';
 
-import './LoungePage.css';
 import PositionCard from '../../components/opportunities/PositionCard';
+import PositionCardSkeleton from '../../components/opportunities/PositionCardSkeleton';
+import PositionLoadError from '../../components/opportunities/PositionLoadError';
 import AboutSection from '../../components/lounge/AboutSection';
 import InterviewProcess from '../../components/lounge/InterviewProcess';
 
+import { getCurrentPosition } from '../../api/positions';
+
+import type { PositionResponse } from '../../types/position';
+
+import './LoungePage.css';
+
 function LoungePage() {
+    const [position, setPosition] = useState<PositionResponse | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(false);
+    const [requestVersion, setRequestVersion] = useState(0);
+
+    function retryLoadPosition() {
+        setPosition(null);
+        setError(false);
+        setLoading(true);
+        setRequestVersion((version) => version + 1);
+    }
+
+    useEffect(() => {
+        const controller = new AbortController();
+
+        async function loadPosition() {
+            try {
+                const data = await getCurrentPosition(
+                    controller.signal
+                );
+
+                if (!controller.signal.aborted) {
+                    setPosition(data);
+                }
+            } catch {
+                if (!controller.signal.aborted) {
+                    setError(true);
+                }
+            } finally {
+                if (!controller.signal.aborted) {
+                    setLoading(false);
+                }
+            }
+        }
+
+        void loadPosition();
+
+        return () => controller.abort();
+    }, [requestVersion]);
 
     return (
         <main className="lounge">
@@ -55,25 +103,38 @@ function LoungePage() {
                     the next step in your career.
                 </p>
 
-                <PositionCard
-                    title="Junior Software Engineer"
-                    department="Engineering"
-                    level="Entry level"
-                    description="We're looking for curious minds who enjoy solving problems, learning new technologies and building meaningful software."
-                    skills={[
-                        'Python',
-                        'Software development',
-                        'Problem solving',
-                    ]}
-                    questionCount={5}
-                />
+                {loading && (
+                    <PositionCardSkeleton />
+                )}
 
-                <p className="lounge-demo-note">
-                    This position is part of the InterviewHub demonstration.
-                </p>
+                {error && (
+                    <PositionLoadError onRetry={retryLoadPosition} />
+                )}
+
+                {position && (
+                    <>
+                        <PositionCard
+                            title={position.title}
+                            department={position.department}
+                            level={position.level}
+                            description={position.description}
+                            skills={position.skills}
+                            questionCount={position.question_count}
+                        />
+
+                        {position.is_demo && (
+                            <p className="lounge-demo-note">
+                                This position is part of the
+                                InterviewHub demonstration.
+                            </p>
+                        )}
+                    </>
+                )}
             </section>
+
             <AboutSection />
             <InterviewProcess />
+
         </main>
     );
 }

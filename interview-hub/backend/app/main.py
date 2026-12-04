@@ -23,6 +23,7 @@ from app.schemas.interview_attempt import InterviewAttemptResponse
 from app.schemas.interview_start import InterviewStartResponse
 from app.schemas.interview_answer import CandidateAnswerRequest, InterviewAnswerResponse
 from app.schemas.current_interview import CurrentInterviewResponse
+from app.schemas.position import PositionResponse
 
 from app.services.email_verification_service import create_verification_token, verify_email_token
 from app.services.email_service import send_verification_email, send_login_email
@@ -33,6 +34,7 @@ from app.services.admin_mfa_service import verify_admin_totp
 from app.services.admin_session_service import create_admin_session, get_authenticated_admin, revoke_admin_session
 from app.services.interview_attempt_service import get_or_create_attempt, get_candidate_attempt
 from app.services.ai_engine_service import start_ai_interview, AIEngineUnavailableError, get_ai_interview_state, get_ai_interview_transcript, submit_ai_answer, AIEngineConflictError, generate_ai_interview_summary, generate_ai_interview_feedback, AIEngineInvalidFeedbackError
+from app.services.position_service import get_current_position, get_interview_topic
 
 app = FastAPI(
     title="InterviewHub API",
@@ -129,6 +131,9 @@ def database_health(db: Session = Depends(get_db)):
         "database": "connected"
     }
 
+@app.get("/positions/current", response_model=PositionResponse)
+def get_available_position():
+    return get_current_position()
 
 @app.post("/candidates", status_code=201)
 def register_candidate(candidate_data: CandidateCreate, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
@@ -735,10 +740,7 @@ def start_candidate_interview(
         # Keep the AI interview ID stable across retries.
         interview_id = attempt.interview_id or attempt.id
 
-        topic = os.getenv(
-            "INTERVIEW_TOPIC",
-            "Software Engineering",
-        )
+        topic = get_interview_topic()
 
         result = start_ai_interview(
             interview_id,
