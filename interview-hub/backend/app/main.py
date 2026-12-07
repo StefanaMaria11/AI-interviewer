@@ -139,7 +139,10 @@ def get_available_position():
 def register_candidate(candidate_data: CandidateCreate, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     candidate = Candidate(
         id=uuid4(),
-        **candidate_data.model_dump()
+        full_name=f"{candidate_data.first_name} {candidate_data.last_name}",
+        **candidate_data.model_dump(
+            exclude={"first_name", "last_name"}
+        )
     )
 
     db.add(candidate)
