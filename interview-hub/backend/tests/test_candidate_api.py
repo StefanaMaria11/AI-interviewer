@@ -29,11 +29,12 @@ def test_register_candidate_success(client_with_db):
         response = client.post(
             "/candidates",
             json={
-                "full_name": "Elena Popescu",
-                "email": "Elena.Popescu@Example.com",
+                "first_name": "Adelina",
+                "last_name": "Gonzalez",
+                "email": "Adelina.Gonzalez@Example.com",
                 "age": 24,
                 "profession": "Software Engineer",
-                "location": "Cluj-Napoca"
+                "location": "Cluj-Napoca, Cluj, Romania"
             }
         )
 
@@ -47,16 +48,19 @@ def test_register_candidate_success(client_with_db):
     saved_candidate = db.add.call_args_list[0].args[0]
     saved_token = db.add.call_args_list[1].args[0]
 
+    assert saved_candidate.full_name == "Adelina Gonzalez"
+    assert saved_candidate.email == "adelina.gonzalez@example.com"
+    assert saved_candidate.location == "Cluj-Napoca, Cluj, Romania"
+
     assert saved_token.candidate_id == saved_candidate.id
     assert len(saved_token.token_hash) == 64
     assert "token" not in data
-    assert saved_candidate.email == "elena.popescu@example.com"
 
     send_email.assert_called_once()
 
     recipient, raw_token = send_email.call_args.args
 
-    assert recipient == "elena.popescu@example.com"
+    assert recipient == "adelina.gonzalez@example.com"
     assert hash_token(raw_token) == saved_token.token_hash
 
     db.commit.assert_called_once()
@@ -72,8 +76,9 @@ def test_register_duplicate_email(client_with_db):
 
     response = client.post(
         "/candidates",
-        json={
-            "full_name": "Elena Popescu",
+        json={          
+            "first_name": "Adelina",
+            "last_name": "Gonzalez",
             "email": "elena.popescu@example.com",
             "age": 24,
             "profession": "Software Engineer",
@@ -94,7 +99,8 @@ def test_register_invalid_email(client_with_db):
     response = client.post(
         "/candidates",
         json={
-            "full_name": "Elena Popescu",
+            "first_name": "Adelina",
+            "last_name": "Gonzalez",
             "email": "invalid-email",
             "age": 24,
             "profession": "Software Engineer",
@@ -104,6 +110,24 @@ def test_register_invalid_email(client_with_db):
 
     assert response.status_code == 422
     db.add.assert_not_called()
+
+def test_register_candidate_missing_last_name(client_with_db):
+    client, db = client_with_db
+
+    response = client.post(
+        "/candidates",
+        json={
+            "first_name": "Adelina",
+            "email": "adelina.gonzalez@example.com",
+            "age": 24,
+            "profession": "Software Engineer",
+            "location": "Cluj-Napoca, Cluj, Romania"
+        }
+    )
+
+    assert response.status_code == 422
+    db.add.assert_not_called()
+    db.commit.assert_not_called()
 
 def test_verify_email_success(client_with_db):
     client, db = client_with_db

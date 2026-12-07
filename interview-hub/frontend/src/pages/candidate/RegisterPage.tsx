@@ -10,6 +10,7 @@ import { registerCandidate } from '../../api/candidates';
 import { ApiError } from '../../api/client';
 
 import '../../components/auth/AuthForm.css';
+import LocationFields from '../../components/auth/LocationFields';
 
 function RegisterPage() {
     const [submitting, setSubmitting] = useState(false);
@@ -54,8 +55,9 @@ function RegisterPage() {
         if (
             data.profession.length < 2
             || data.location.length < 2
+            || data.location.length > 120
         ) {
-            setError('Please complete all fields with valid information.');
+            setError('Please check your profession and location details.');
             return;
         }
 
@@ -113,12 +115,17 @@ function RegisterPage() {
                 </div>
 
                 <div className="auth-form-footer">
-                    Follow the instructions in your email to verify
-                    your account before accessing your candidate dashboard.
+                    We'll send you a verification token by email.
 
                     <p>
                         Can't find the email? Check your spam
                         or junk folder.
+                    </p>
+
+                    <p>
+                        <Link to="/verify-email">
+                            Enter verification token
+                        </Link>
                     </p>
 
                     <Link to="/">
@@ -252,23 +259,7 @@ function RegisterPage() {
                     />
                 </div>
 
-                <div className="auth-field">
-                    <label htmlFor="location">
-                        Location
-                    </label>
-
-                    <input
-                        id="location"
-                        name="location"
-                        type="text"
-                        className="auth-input"
-                        placeholder="e.g. Cluj-Napoca, Romania"
-                        minLength={2}
-                        maxLength={120}
-                        disabled={submitting}
-                        required
-                    />
-                </div>
+                <LocationFields disabled={submitting} />
 
                 <div className="auth-message">
                     <p>
