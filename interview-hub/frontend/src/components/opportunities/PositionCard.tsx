@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 
 import './PositionCard.css';
+import { useCandidateAuth } from '../../context/CandidateAuthContext';
 
 interface PositionCardProps {
     title: string;
@@ -19,6 +20,7 @@ function PositionCard({
     skills,
     questionCount,
 }: PositionCardProps) {
+    const { status, refreshSession } = useCandidateAuth();
 
     return (
         <article className="position-card">
@@ -72,13 +74,47 @@ function PositionCard({
                     {questionCount} interview questions
                 </span>
 
-                <Link
-                    to="/register"
-                    className="position-card-apply"
-                >
-                    Apply now
-                    <span aria-hidden="true">→</span>
-                </Link>
+
+                {status === 'loading' && (
+                    <button
+                        type="button"
+                        className="position-card-apply"
+                        disabled
+                    >
+                        Checking account...
+                    </button>
+                )}
+
+                {status === 'error' && (
+                    <button
+                        type="button"
+                        className="position-card-apply"
+                        onClick={() => void refreshSession()}
+                    >
+                        Retry account check
+                    </button>
+                )}
+
+                {status === 'guest' && (
+                    <Link
+                        to="/register"
+                        className="position-card-apply"
+                    >
+                        Apply now
+                        <span aria-hidden="true">→</span>
+                    </Link>
+                )}
+
+                {status === 'authenticated' && (
+                    <Link
+                        to="/dashboard#applications"
+                        className="position-card-apply"
+                    >
+                        View your application
+                        <span aria-hidden="true">→</span>
+                    </Link>
+                )}
+
             </div>
 
         </article>

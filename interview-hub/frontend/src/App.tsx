@@ -4,6 +4,8 @@ import PublicLayout from './layouts/PublicLayout';
 import LoungePage from './pages/public/LoungePage';
 import RegisterPage from './pages/candidate/RegisterPage';
 import VerifyEmailPage from './pages/candidate/VerifyEmailPage';
+import LoginPage from './pages/candidate/LoginPage';
+import DashboardPage from './pages/candidate/DashboardPage';
 
 import ScrollToTop from './components/navigation/ScrollToTop';
 
@@ -20,6 +22,8 @@ function App() {
                     <Route path="/" element={<LoungePage />} />
                     <Route path="/register" element={<RegisterPage />} />
                     <Route path="/verify-email" element={<VerifyEmailPage />} />
+                    <Route path="/login" element={<LoginPage />} />
+                    <Route path="/dashboard" element={<DashboardPage />} />
                 </Route>
             </Routes>
         </>

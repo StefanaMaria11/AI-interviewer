@@ -95,3 +95,33 @@
         transition: none;
     }
 }
+
+.navbar-logout {
+    padding: 10px 16px;
+    background-color: transparent;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-small);
+    color: var(--color-text-secondary);
+    font-size: 0.9rem;
+    font-weight: 600;
+    transition: background-color 0.2s ease;
+}
+
+.navbar-logout:hover:not(:disabled) {
+    background-color: var(--color-primary-light);
+    color: var(--color-primary);
+}
+
+.navbar-logout:disabled {
+    opacity: 0.6;
+}
+
+.navbar-session-status {
+    color: var(--color-text-secondary);
+    font-size: 0.85rem;
+}
+
+.navbar-logout-error {
+    color: var(--color-error);
+    font-size: 0.8rem;
+}

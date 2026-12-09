@@ -25,12 +25,8 @@ Verification token:
 
 This token expires in 30 minutes and can only be used once.
 
-During local development, open:
-http://localhost:8001/docs
-
-Use POST /auth/verify-email with your token.
-
-If you did not register, you can ignore this email.
+Thank you,
+The InterviewHub Team
 """
     )
 
@@ -67,12 +63,8 @@ Your login token:
 
 This token expires in 15 minutes and can only be used once.
 
-During local development, open:
-http://localhost:8001/docs
-
-Use POST /auth/complete-login with your token.
-
-If you did not request this login, ignore this email.
+Thank you,
+The InterviewHub Team
 """
     )
 

@@ -9,12 +9,14 @@ import { verifyEmail } from '../../api/auth';
 import { ApiError } from '../../api/client';
 
 import '../../components/auth/AuthForm.css';
+import { useCandidateAuth } from '../../context/CandidateAuthContext';
 
 function VerifyEmailPage() {
     const [token, setToken] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [verified, setVerified] = useState(false);
     const [error, setError] = useState('');
+    const { refreshSession } = useCandidateAuth();
 
     async function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -37,6 +39,8 @@ function VerifyEmailPage() {
             await verifyEmail({
                 token: verificationToken,
             });
+
+            await refreshSession();
 
             setVerified(true);
         } catch (error) {
